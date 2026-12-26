@@ -1,0 +1,46 @@
+name: Security checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+  pull-requests: read
+
+jobs:
+  scan:
+    name: Scan C# and NuGet packages
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore packages
+        run: dotnet restore SmallWidget/SmallWidget.csproj
+
+      - name: Check for vulnerable packages
+        run: dotnet list SmallWidget/SmallWidget.csproj package --vulnerable --include-transitive
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: csharp
+          build-mode: manual
+
+      - name: Build app for CodeQL
+        run: dotnet build SmallWidget/SmallWidget.csproj --configuration Release --no-restore
+
+      - name: Run CodeQL analysis
+        uses: github/codeql-action/analyze@v4
