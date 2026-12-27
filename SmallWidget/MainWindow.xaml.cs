@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace SmallWidget;
@@ -9,6 +12,7 @@ public partial class MainWindow : System.Windows.Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly List<PerformanceCounter> _gpuCounters = [];
     private PerformanceCounter? _cpuCounter;
+    private DateTime _lastGpuCounterRefresh = DateTime.MinValue;
 
     public MainWindow()
     {
@@ -33,6 +37,14 @@ public partial class MainWindow : System.Windows.Window
             _cpuCounter = null;
         }
 
+        RefreshGpuCounters();
+    }
+
+    private void RefreshGpuCounters()
+    {
+        DisposeGpuCounters();
+        _lastGpuCounterRefresh = DateTime.UtcNow;
+
         try
         {
             var category = new PerformanceCounterCategory("GPU Engine");
@@ -54,11 +66,35 @@ public partial class MainWindow : System.Windows.Window
 
     private void RefreshReadings()
     {
-        CpuValue.Text = ReadCpu();
-        RamValue.Text = ReadRam();
-        GpuValue.Text = ReadGpu();
-        BatteryValue.Text = ReadBattery();
+        var cpu = ReadCpu();
+        var ram = ReadRam();
+        var gpu = ReadGpu();
+        var battery = ReadBattery();
+
+        CpuValue.Text = cpu;
+        RamValue.Text = ram;
+        GpuValue.Text = gpu;
+        BatteryValue.Text = battery;
+
+        UpdateBar(CpuBar, cpu);
+        UpdateBar(RamBar, ram);
+        UpdateBar(GpuBar, gpu);
+        UpdateBar(BatteryBar, battery);
         UpdatedValue.Text = $"Updated {DateTime.Now:HH:mm:ss}";
+    }
+
+    private static void UpdateBar(ProgressBar bar, string value)
+    {
+        if (double.TryParse(value.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out var percent))
+        {
+            bar.Value = Math.Clamp(percent, 0, 100);
+            bar.Opacity = 1;
+        }
+        else
+        {
+            bar.Value = 0;
+            bar.Opacity = 0.35;
+        }
     }
 
     private string ReadCpu()
@@ -87,6 +123,11 @@ public partial class MainWindow : System.Windows.Window
 
     private string ReadGpu()
     {
+        if (DateTime.UtcNow - _lastGpuCounterRefresh >= TimeSpan.FromSeconds(10))
+        {
+            RefreshGpuCounters();
+        }
+
         try
         {
             if (_gpuCounters.Count == 0)
@@ -99,6 +140,8 @@ public partial class MainWindow : System.Windows.Window
         }
         catch
         {
+            DisposeGpuCounters();
+            _lastGpuCounterRefresh = DateTime.UtcNow;
             return "N/A";
         }
     }
@@ -111,6 +154,19 @@ public partial class MainWindow : System.Windows.Window
         }
 
         return $"{status.BatteryLifePercent}%";
+    }
+
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == MouseButtonState.Pressed)
+        {
+            DragMove();
+        }
+    }
+
+    private void CloseButton_Click(object sender, System.Windows.RoutedEventArgs e)
+    {
+        Close();
     }
 
     private void DisposeGpuCounters()
